@@ -12,7 +12,7 @@
 
 ## Возможности
 
-- **Живое измерение** — USB CDC 921600 8N1, пакеты `OSCILLOSCOPE` (6000 отсчётов/с), Web Serial API.
+- **Живое измерение** — USB CDC 921600 8N1, пакеты `OSCILLOSCOPE` (6000 отсчётов/с), Web Serial API (десктоп) и WebUSB CDC-ACM (Android).
 - **Метрология, подтверждённая против оригинала** — парсер пакетов бит-в-бит (±3×10⁻⁶), пересчёт яркости через заводской `lumDiv` (кд/м² = лк / 3.4), коэффициент пульсации по ГОСТ `(max−min)/(2·среднее)`, спектр до 3000 Гц, доминирующие частоты.
 - **Калибровка** — корректирующий множитель и делитель яркости сохраняются между сессиями.
 - **Запись, снимки и архивы** — полный поток в `.lupinlab` с повторной обработкой; мгновенный снимок последних 1 с в `.lsnap` (открывается как архив или эталон); чтение оригинальных `.bpulse`/`.pulse` RadexLight как эталона поверх графиков.
@@ -34,7 +34,12 @@ npm test
 npm run preview
 ```
 
-Для подключения нужен Chrome/Edge. Web Serial недоступен в Firefox/Safari; на iOS потребуется другой транспорт.
+Для подключения нужен Chrome или Edge (страница по HTTPS или `localhost`). Транспорт выбирается автоматически:
+
+- **Windows / macOS / Linux / ChromeOS** — Web Serial API; при сбое WebSerial предусмотрен резервный переход на WebUSB.
+- **Android (Chrome / Edge / Brave)** — **WebUSB CDC-ACM** через USB OTG-кабель (Web Serial в Chromium на Android зависит от системного `SerialManager`, доступного только в Android 17+). Перед подключением полностью закройте другие USB-терминалы (например, Serial USB Terminal), чтобы они не удерживали прибор, и подтвердите запрос Android на доступ Chrome к USB-устройству.
+
+Web Serial и WebUSB недоступны в Firefox/Safari; на iOS потребуется другой транспорт.
 
 ## Утилита коэффициентов
 
@@ -63,6 +68,7 @@ go build -C tools/lupin-coeffs -o lupin-coeffs.exe .
 - `src/app/components/chart-panel.component.ts` — жизненный цикл и управление ECharts;
 - `src/app/components/terminal-dialog.component.ts` — диагностический HEX-терминал;
 - `src/lib/lupin.ts` — инкрементальный разбор пакетов `OSCILLOSCOPE`;
+- `src/lib/serial.ts` и `src/lib/webusb-cdc.ts` — выбор транспорта, Web Serial и USB CDC-ACM поверх WebUSB;
 - `src/lib/analysis.ts` — статистика, коэффициент пульсации, FFT, доминирующие частоты;
 - `src/lib/bpulse.ts` — чтение оригинальных файлов `.bpulse`/`.pulse`;
 - `src/lib/snapshot-file.ts` — кодек односекундных снимков `.lsnap`;

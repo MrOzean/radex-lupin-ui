@@ -1,4 +1,8 @@
+import { WebUsbCdcPort, type SerialTransport } from "./webusb-cdc.ts";
+
 export const LUPIN_USB = { usbVendorId: 0xabba, usbProductId: 0xe011 } as const;
+
+export type SerialTransportKind = "webserial" | "webusb";
 
 export interface SerialLogEntry {
   direction: "rx" | "tx" | "system";
@@ -9,8 +13,9 @@ export interface SerialLogEntry {
 export type SerialState = "disconnected" | "connecting" | "connected";
 
 export class SerialConnection extends EventTarget {
-  private port: SerialPort | null = null;
-  private selectedPort: SerialPort | null = null;
+  private port: SerialTransport | null = null;
+  private selectedPort: SerialTransport | null = null;
+  private transportKind: SerialTransportKind | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private readTask: Promise<void> | null = null;
@@ -21,20 +26,46 @@ export class SerialConnection extends EventTarget {
   };
   state: SerialState = "disconnected";
 
+  static preferredTransport(): SerialTransportKind | null {
+    if (typeof navigator === "undefined") return null;
+    const isAndroid = /Android/i.test(navigator.userAgent ?? "");
+    if (isAndroid && "usb" in navigator) return "webusb";
+    if ("serial" in navigator) return "webserial";
+    if ("usb" in navigator) return "webusb";
+    return null;
+  }
+
   static supported(): boolean {
-    return "serial" in navigator;
+    return SerialConnection.preferredTransport() !== null;
+  }
+
+  private async selectPort(kind: SerialTransportKind): Promise<SerialTransport> {
+    if (kind === "webusb") {
+      return WebUsbCdcPort.request(LUPIN_USB);
+    }
+    try {
+      return await navigator.serial.requestPort({ filters: [LUPIN_USB] });
+    } catch (error) {
+      // On desktop a cancelled picker (NotFoundError) stays silent; any other
+      // WebSerial failure can still try WebUSB when the browser exposes it.
+      if ((error as Error)?.name === "NotFoundError" || !("usb" in navigator)) throw error;
+      this.log("system", `Web Serial недоступен (${errorMessage(error)}), пробуем WebUSB`);
+      return WebUsbCdcPort.request(LUPIN_USB);
+    }
   }
 
   async connect(baudRate = 921600): Promise<void> {
     if (this.port) return;
-    if (!SerialConnection.supported()) {
-      throw new Error("Web Serial API не поддерживается этим браузером");
+    const kind = SerialConnection.preferredTransport();
+    if (!kind) {
+      throw new Error("Web Serial / WebUSB API не поддерживается этим браузером");
     }
 
     this.state = "connecting";
     this.emitState();
     try {
-      this.port = this.selectedPort ?? await navigator.serial.requestPort({ filters: [LUPIN_USB] });
+      this.port = this.selectedPort ?? await this.selectPort(kind);
+      this.transportKind = this.selectedPort ? this.transportKind ?? kind : kind;
       this.selectedPort = this.port;
       this.port.addEventListener("disconnect", this.portDisconnectListener);
       await this.port.open({ baudRate, dataBits: 8, stopBits: 1, parity: "none" });
@@ -48,7 +79,8 @@ export class SerialConnection extends EventTarget {
       this.writer = this.port.writable?.getWriter() ?? null;
       this.closing = false;
       this.state = "connected";
-      this.log("system", `Порт открыт: ${baudRate} бод, 8N1`);
+      const transportLabel = this.transportKind === "webusb" ? "WebUSB CDC" : "Web Serial";
+      this.log("system", `Порт открыт (${transportLabel}): ${baudRate} бод, 8N1`);
       this.readTask = this.readLoop();
       this.emitState();
     } catch (error) {

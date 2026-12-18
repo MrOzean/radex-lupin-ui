@@ -265,5 +265,6 @@
   (writeHex)="writeHex($event)"
   (ping)="ping()"
   (ping9600)="ping9600()"
-  (cleared)="serial.clearLogs()" />
+  (cleared)="serial.clearLogs()"
+  (closed)="serial.closeTerminal()" />
 <div class="toast" [class.visible]="toast().length > 0" role="status">{{ toast() }}</div>

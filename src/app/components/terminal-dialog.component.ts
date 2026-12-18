@@ -1,4 +1,4 @@
-import { Component, ElementRef, input, output, viewChild } from "@angular/core";
+import { Component, computed, ElementRef, input, output, viewChild } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import type { SerialState } from "../../lib/serial";
 
@@ -15,7 +15,9 @@ export class TerminalDialogComponent {
   readonly ping = output<void>();
   readonly ping9600 = output<void>();
   readonly cleared = output<void>();
+  readonly closed = output<void>();
   readonly emptyText = "Журнал пуст. Подключите Lupin или откройте порт.";
+  readonly joinedLogs = computed(() => this.logs().join("\n"));
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>("dialog");
   hex = "";
 

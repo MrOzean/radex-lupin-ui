@@ -152,6 +152,7 @@ export class AppComponent {
   }
 
   openTerminal(): void {
+    this.serial.openTerminal();
     this.terminal()?.open();
   }
 

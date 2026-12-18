@@ -10,7 +10,7 @@ import {
 } from "echarts/components";
 import { CanvasRenderer, SVGRenderer } from "echarts/renderers";
 import type { EChartsCoreOption, EChartsType } from "echarts/core";
-import { signalStats, type SampleArray, type SpectrumBin } from "./analysis";
+import type { SampleArray, SpectrumBin } from "./analysis";
 import { downloadText } from "./recording";
 
 echarts.use([
@@ -230,24 +230,33 @@ export class SignalChart extends BaseChart {
     timeOffset = 0,
     overlay: { samples: SampleArray; label: string; sampleRate: number } | null = null,
   ): void {
-    const points: [number, number][] = [];
-    for (let i = 0; i < samples.length; i++) points.push([timeOffset + i / sampleRate, samples[i]]);
-    const stats = signalStats(samples);
-    const average = points.map(([time]) => [time, stats.mean] as [number, number]);
+    const points: [number, number][] = new Array(samples.length);
+    let sum = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const value = samples[i];
+      sum += value;
+      points[i] = [timeOffset + i / sampleRate, value];
+    }
+    const mean = samples.length > 0 ? sum / samples.length : 0;
 
-    const overlayPoints: [number, number][] = [];
+    const overlayPoints: [number, number][] = new Array(overlay?.samples.length ?? 0);
     if (overlay) {
       for (let i = 0; i < overlay.samples.length; i++) {
-        overlayPoints.push([timeOffset + i / overlay.sampleRate, overlay.samples[i]]);
+        overlayPoints[i] = [timeOffset + i / overlay.sampleRate, overlay.samples[i]];
       }
     }
 
     const signalWindow = samples.length > 1 ? (samples.length - 1) / sampleRate : 0;
     const overlayWindow = overlay ? Math.max(1 / overlay.sampleRate, (overlay.samples.length - 1) / overlay.sampleRate) : 0;
     const windowSeconds = Math.max(1, signalWindow, overlayWindow);
+    const average: [number, number][] = [[timeOffset, mean], [timeOffset + windowSeconds, mean]];
 
     this.chart.setOption({
       ...baseOption(),
+      tooltip: {
+        trigger: "axis",
+        formatter: (params: unknown) => tooltipHtml(params, "с", unit),
+      },
       xAxis: {
         type: "value",
         name: "Время, с",
@@ -313,10 +322,6 @@ export class SignalChart extends BaseChart {
         },
       ],
     } as EChartsCoreOption);
-
-    this.chart.setOption({
-      tooltip: { formatter: (params: unknown) => tooltipHtml(params, "с", unit) },
-    });
   }
 }
 
@@ -343,58 +348,63 @@ export class SpectrumChart extends BaseChart {
     this.bins = bins;
     this.maxFrequency = maxFrequency;
     this.overlay = overlay;
-    const points = bins.map((bin) => [bin.frequency, bin.decibels] as [number, number]);
     const bars = this.view === "bars";
+    const candlesView = this.view === "candles";
     const valueOffset = bars ? 100 : 0;
-    const displayPoints = points.map(([frequency, decibels]) => [frequency, decibels + valueOffset]);
-    const threshold = points.map(([frequency]) => [frequency, -40 + valueOffset]);
+    const displayPoints = bins.map((bin) => [bin.frequency, bin.decibels + valueOffset] as [number, number]);
+    const maxFrequencyValue = Math.max(1, maxFrequency || bins.at(-1)?.frequency || 3000);
+    const threshold: [number, number][] = [[0, -40 + valueOffset], [maxFrequencyValue, -40 + valueOffset]];
     const overlayPoints = overlay
       ? overlay.bins.map((bin) => [bin.frequency, bin.decibels + valueOffset] as [number, number])
       : null;
-    const candles = bins.map((bin, index) => {
-      const open = bins[index - 1]?.decibels ?? bin.decibels;
-      const next = bins[index + 1]?.decibels ?? bin.decibels;
-      return [
-        bin.frequency,
-        open,
-        bin.decibels,
-        Math.min(open, bin.decibels, next),
-        Math.max(open, bin.decibels, next),
-      ];
-    });
 
-    const spectrumSeries = this.view === "candles" ? {
-      name: "Спектр",
-      type: "candlestick",
-      data: candles,
-      barWidth: "65%",
-      itemStyle: {
-        color: "rgba(112, 214, 194, .6)",
-        color0: "rgba(200, 247, 107, .5)",
-        borderColor: COLORS.average,
-        borderColor0: COLORS.line,
-      },
-    } : {
-      name: "Спектр",
-      type: bars ? "bar" : "line",
-      data: displayPoints,
-      showSymbol: false,
-      barWidth: "70%",
-      lineStyle: { color: COLORS.average, width: 1.5 },
-      itemStyle: { color: COLORS.average },
-      areaStyle: bars ? undefined : { color: "rgba(112, 214, 194, 0.08)" },
-      emphasis: { disabled: true },
-    };
+    let spectrumSeries: Record<string, unknown>;
+    if (candlesView) {
+      const candles = bins.map((bin, index) => {
+        const open = bins[index - 1]?.decibels ?? bin.decibels;
+        const next = bins[index + 1]?.decibels ?? bin.decibels;
+        return [bin.frequency, open, bin.decibels, Math.min(open, bin.decibels, next), Math.max(open, bin.decibels, next)];
+      });
+      spectrumSeries = {
+        name: "Спектр",
+        type: "candlestick",
+        data: candles,
+        barWidth: "65%",
+        itemStyle: {
+          color: "rgba(112, 214, 194, .6)",
+          color0: "rgba(200, 247, 107, .5)",
+          borderColor: COLORS.average,
+          borderColor0: COLORS.line,
+        },
+      };
+    } else {
+      spectrumSeries = {
+        name: "Спектр",
+        type: bars ? "bar" : "line",
+        data: displayPoints,
+        showSymbol: false,
+        barWidth: "70%",
+        large: bars,
+        lineStyle: { color: COLORS.average, width: 1.5 },
+        itemStyle: { color: COLORS.average },
+        areaStyle: bars ? undefined : { color: "rgba(112, 214, 194, 0.08)" },
+        emphasis: { disabled: true },
+      };
+    }
 
     this.chart.setOption({
       ...baseOption(),
+      tooltip: {
+        trigger: "axis",
+        formatter: (params: unknown) => tooltipHtml(params, "Гц", "дБ", valueOffset),
+      },
       xAxis: {
         type: "value",
         name: "Частота, Гц",
         nameLocation: "middle",
         nameGap: 26,
         min: 0,
-        max: Math.max(1, maxFrequency || bins.at(-1)?.frequency || 3000),
+        max: maxFrequencyValue,
         axisLabel: { color: COLORS.text, fontSize: 10, formatter: (value: number) => value.toFixed(0) },
         nameTextStyle: { color: COLORS.text, fontSize: 9 },
         axisLine: { lineStyle: { color: isLightTheme() ? "#b8c7bf" : "#354640" } },
@@ -438,9 +448,5 @@ export class SpectrumChart extends BaseChart {
         },
       ],
     } as EChartsCoreOption);
-
-    this.chart.setOption({
-      tooltip: { formatter: (params: unknown) => tooltipHtml(params, "Гц", "дБ", valueOffset) },
-    });
   }
 }

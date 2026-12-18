@@ -1,12 +1,12 @@
-<dialog #dialog class="terminal-dialog" (click)="backdropClick($event)">
+<dialog #dialog class="terminal-dialog" (click)="backdropClick($event)" (close)="closed.emit()">
   <header>
-    <div><p class="eyebrow">WEB SERIAL</p><h2>Диагностика порта</h2></div>
+    <div><p class="eyebrow">WEB SERIAL / WEBUSB</p><h2>Диагностика порта</h2></div>
     <button type="button" class="icon-button" (click)="close()" aria-label="Закрыть">×</button>
   </header>
   <div class="terminal-note">
     Hex-журнал помогает проверить протокол. Не отправляйте неизвестные команды, если прибор выполняет важное измерение.
   </div>
-  <pre class="terminal-log">{{ logs().length ? logs().join('\n') : emptyText }}</pre>
+  <pre class="terminal-log">{{ logs().length ? joinedLogs() : emptyText }}</pre>
   <form class="send-form" (ngSubmit)="send()">
     <input [(ngModel)]="hex" name="hex" aria-label="HEX-команда" spellcheck="false" placeholder="HEX, например: 55 AA 01 00" [disabled]="state() !== 'connected'" />
     <button class="button primary" [disabled]="state() !== 'connected'">Отправить</button>

@@ -24,8 +24,10 @@ export class SerialService {
   private readonly parser = new LupinStreamParser();
   private readonly rpcParser = new EkosferaStreamParser();
   private rpcSequence = 0;
-  private pendingLines: string[] = [];
+  private rawLogs: SerialLogEntry[] = [];
+  private pendingEntries: SerialLogEntry[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private terminalOpen = false;
 
   readonly state = signal<SerialState>("disconnected");
   readonly logs = signal<readonly string[]>([]);
@@ -67,14 +69,27 @@ export class SerialService {
     this.rpcParser.addEventListener("frame", (event) => {
       const frame = (event as CustomEvent<EkosferaFrame>).detail;
       this.rpcResponses.next(frame);
-      this.queueLog(`RPC RX command=0x${frame.command.toString(16).toUpperCase()} seq=${frame.sequence} payload=${hexDump(frame.payload)}`);
+      const payload = hexDump(frame.payload);
+      const entry: SerialLogEntry = { direction: "system", data: `RPC RX command=0x${frame.command.toString(16).toUpperCase()} seq=${frame.sequence} payload=${payload}`, timestamp: new Date() };
+      this.rawLogs.push(entry);
+      if (this.terminalOpen) this.queueLog(entry);
     });
     this.connection.addEventListener("log", (event) => {
       const entry = (event as CustomEvent<SerialLogEntry>).detail;
-      const content = typeof entry.data === "string" ? entry.data : hexDump(entry.data);
-      const prefix = entry.direction === "rx" ? "RX" : entry.direction === "tx" ? "TX" : "··";
-      this.queueLog(`${prefix}  ${content}`, entry.timestamp);
+      this.rawLogs.push(entry);
+      if (this.rawLogs.length > 200) this.rawLogs.shift();
+      if (this.terminalOpen) this.queueLog(entry);
     });
+  }
+
+  /** Hex formatting is deferred until the diagnostic dialog is actually visible. */
+  openTerminal(): void {
+    this.terminalOpen = true;
+    this.logs.set(this.rawLogs.map(formatLogEntry));
+  }
+
+  closeTerminal(): void {
+    this.terminalOpen = false;
   }
 
   async connect(baudRate = 921600, transport?: SerialTransportKind): Promise<void> {
@@ -141,20 +156,28 @@ export class SerialService {
   }
 
   clearLogs(): void {
-    this.pendingLines = [];
+    this.rawLogs = [];
+    this.pendingEntries = [];
     if (this.flushTimer !== null) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     this.logs.set([]);
   }
 
-  private queueLog(content: string, timestamp = new Date()): void {
-    this.pendingLines.push(`${timestamp.toLocaleTimeString("ru-RU")} ${content}`);
+  private queueLog(entry: SerialLogEntry): void {
+    this.pendingEntries.push(entry);
     if (this.flushTimer === null) this.flushTimer = setTimeout(() => this.flushLogs(), 150);
   }
 
   private flushLogs(): void {
     this.flushTimer = null;
-    this.logs.set([...this.logs(), ...this.pendingLines].slice(-200));
-    this.pendingLines = [];
+    const formatted = this.pendingEntries.map(formatLogEntry);
+    this.pendingEntries = [];
+    if (this.terminalOpen) this.logs.set([...this.logs(), ...formatted].slice(-200));
   }
+}
+
+function formatLogEntry(entry: SerialLogEntry): string {
+  const content = typeof entry.data === "string" ? entry.data : hexDump(entry.data);
+  const prefix = entry.direction === "rx" ? "RX" : entry.direction === "tx" ? "TX" : "··";
+  return `${entry.timestamp.toLocaleTimeString("ru-RU")} ${prefix}  ${content}`;
 }

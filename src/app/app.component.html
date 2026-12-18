@@ -23,9 +23,9 @@
       <button type="button" class="icon-button" title="Диагностика COM-порта" aria-label="Диагностика COM-порта" (click)="openTerminal()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 7 4 4-4 4M11 16h8"/></svg>
       </button>
-      <button type="button" class="button primary" (click)="connect()" [disabled]="serial.state() === 'connecting' || !serial.supported">
+      <button type="button" class="button connect-button" [class.primary]="serial.state() === 'disconnected'" [class.connecting]="serial.state() === 'connecting'" [class.disconnect]="serial.state() === 'connected'" (click)="connect()" [disabled]="serial.state() === 'connecting' || !serial.supported">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-6 6v4M9 21h6"/></svg>
-        <span>{{ serial.state() === 'connected' ? 'Отключить' : 'Подключить' }}</span>
+        <span>{{ serial.state() === 'connected' ? 'Отключить' : serial.state() === 'connecting' ? 'Подключение…' : 'Подключить' }}</span>
       </button>
       @if (serial.webUsbSupported && serial.preferredTransport !== 'webusb' && serial.state() !== 'connected') {
         <button type="button" class="button secondary" title="Подключить через WebUSB: читает заводскую калибровку из серийника" [disabled]="serial.state() === 'connecting'" (click)="connectWebUsb()">

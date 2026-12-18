@@ -7,6 +7,10 @@
 .brand strong { font-size: 17px; letter-spacing: .19em; line-height: 1.05; }
 .brand small { color: var(--muted); font-size: 8px; letter-spacing: .28em; margin-top: 5px; }
 .topbar-actions { display: flex; gap: 10px; align-items: center; }
+.button.connect-button.connecting { color: #e6c286; border-color: rgba(230, 184, 106, .45); background: rgba(230, 184, 106, .12); opacity: 1; }
+.button.connect-button.connecting svg { animation: pulse 1s infinite; }
+.button.connect-button.disconnect { color: #efaa9e; border-color: rgba(230, 125, 108, .45); background: rgba(230, 125, 108, .1); }
+.button.connect-button.disconnect:hover { border-color: rgba(230, 125, 108, .7); background: rgba(230, 125, 108, .16); }
 .status-badge { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 7px; color: #93a49f; border: 1px solid var(--border); border-radius: 20px; font-size: 10px; white-space: nowrap; }
 .status-badge > span { width: 6px; height: 6px; background: #64746f; border-radius: 50%; }
 .status-badge.demo { color: #b8d6ca; background: rgba(112, 214, 194, .06); }
@@ -163,6 +167,9 @@
 :host-context(html[data-theme="light"]) .browser-note { border-color: rgba(172, 119, 31, .25); background: #fff7e9; color: #806338; }
 :host-context(html[data-theme="light"]) .browser-note strong { color: #76521d; }
 :host-context(html[data-theme="light"]) .page-footer { color: #71867b; }
+:host-context(html[data-theme="light"]) .button.connect-button.connecting { color: #8a5b00; border-color: #dfb76e; background: #fff5df; }
+:host-context(html[data-theme="light"]) .button.connect-button.disconnect { color: #a64032; border-color: #e7a79a; background: #fff0ec; }
+:host-context(html[data-theme="light"]) .button.connect-button.disconnect:hover { border-color: #d47f6c; background: #ffe5de; }
 :host-context(html[data-theme="light"]) .connection-alert { background: #fff0ec; border-color: #e7a79a; color: #a64032; }
 :host-context(html[data-theme="light"]) .connection-alert strong { color: #9d392c; }
 :host-context(html[data-theme="light"]) .connection-alert span { color: #875b52; }
@@ -201,7 +208,7 @@
   .topbar-actions { gap: 6px; }
   .icon-button { width: 28px; height: 28px; }
   .button { min-height: 28px; padding: 0 10px; }
-  .topbar .button.primary span { display: none; }
+  .topbar .connect-button span { display: none; }
   .metric-card { padding: 18px; }
   .archive-controls { flex-wrap: wrap; }
   .timeline-field { flex-basis: calc(100% - 96px); }

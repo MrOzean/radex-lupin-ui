@@ -43,6 +43,7 @@ export class SerialService {
   readonly preferredTransport = SerialConnection.preferredTransport();
   readonly webUsbSupported = SerialConnection.webUsbSupported();
   readonly deviceInfo = signal<LupinDeviceInfo | null>(null);
+  readonly lastByteAt = signal<number | null>(null);
 
   constructor() {
     this.connection.addEventListener("state", (event) => {
@@ -50,9 +51,11 @@ export class SerialService {
     });
     this.connection.addEventListener("connectionloss", (event) => {
       this.deviceInfo.set(null);
+      this.lastByteAt.set(null);
       this.connectionLoss.next((event as CustomEvent<string>).detail);
     });
     this.connection.addEventListener("data", (event) => {
+      this.lastByteAt.set(Date.now());
       const bytes = (event as CustomEvent<Uint8Array>).detail;
       this.parser.push(bytes);
       this.rpcParser.push(bytes);
@@ -79,6 +82,7 @@ export class SerialService {
     this.rpcParser.reset();
     this.rpcSequence = 0;
     this.diagnostics.set(this.parser.diagnostics);
+    this.lastByteAt.set(null);
     await this.connection.connect(baudRate, transport);
     this.deviceInfo.set(this.connection.deviceInfo);
   }
@@ -86,6 +90,7 @@ export class SerialService {
   async disconnect(): Promise<void> {
     await this.connection.disconnect();
     this.deviceInfo.set(null);
+    this.lastByteAt.set(null);
     this.parser.reset();
     this.rpcParser.reset();
   }

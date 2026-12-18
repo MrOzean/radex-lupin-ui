@@ -138,7 +138,13 @@ export class MeasurementService implements OnDestroy {
     if (!this.running()) return "paused";
     const lastPacket = this.lastPacketAt();
     if (lastPacket === null) return "waiting";
-    return Date.now() - lastPacket > 2000 ? "stalled" : "live";
+    // A 24 KB packet arrives about once per second; on mobile, UI rendering can
+    // briefly delay packet assembly. Consider the link alive while bytes arrive
+    // and only report a stall after 5 s without any stream activity.
+    const lastActivity = this.connected()
+      ? Math.max(lastPacket, this.serial.lastByteAt() ?? 0)
+      : lastPacket;
+    return Date.now() - lastActivity > 5000 ? "stalled" : "live";
   });
   readonly streamAlert = computed(() => {
     const issue = this.connectionIssue();
@@ -148,12 +154,19 @@ export class MeasurementService implements OnDestroy {
   });
   readonly streamStatusText = computed(() => {
     const state = this.streamState();
-    if (state === "live") return "Пакеты принимаются";
+    if (state === "live") {
+      const lastPacket = this.lastPacketAt();
+      const age = lastPacket === null ? 0 : Math.max(0, (this.streamClock() - lastPacket) / 1000);
+      return `Пакеты принимаются · ${age.toFixed(1)} с назад`;
+    }
     if (state === "waiting") return "Ожидание первого пакета";
     if (state === "stalled") {
       const lastPacket = this.lastPacketAt();
-      const seconds = lastPacket === null ? 0 : (this.streamClock() - lastPacket) / 1000;
-      return `Нет пакетов ${seconds.toFixed(1)} с`;
+      const lastActivity = this.connected()
+        ? Math.max(lastPacket ?? 0, this.serial.lastByteAt() ?? 0)
+        : lastPacket ?? 0;
+      const seconds = lastActivity === 0 ? 0 : (this.streamClock() - lastActivity) / 1000;
+      return `Нет данных ${seconds.toFixed(1)} с`;
     }
     if (state === "paused") return "Поток на паузе";
     if (state === "archive") return "Архивный сигнал";

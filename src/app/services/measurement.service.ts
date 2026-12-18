@@ -16,6 +16,12 @@ import {
   type MeasurementType,
 } from "../../lib/measurement-file";
 import { downloadBlob, downloadText, Recording, samplesToCsv } from "../../lib/recording";
+import {
+  decodeSnapshotFile,
+  encodeSnapshotFile,
+  isSnapshotFile,
+  snapshotToMeasurementData,
+} from "../../lib/snapshot-file";
 import { DemoService } from "./demo.service";
 import { SerialService } from "./serial.service";
 
@@ -39,6 +45,8 @@ export class MeasurementService implements OnDestroy {
   readonly demo = inject(DemoService);
   private readonly recorder = new Recording();
   private buffer = new Float32Array(2000);
+  private rawSnapshotBuffer = new Float32Array(2000);
+  private rawSnapshotCount = 0;
   private sampleCount = 0;
   private lastRecorded = 0;
   private lowPass = new LowPassFilter(2000);
@@ -196,6 +204,7 @@ export class MeasurementService implements OnDestroy {
   startDemo(): void {
     if (this.archive() || this.demo.running()) return;
     this.lastPacketAt.set(null);
+    this.rawSnapshotCount = 0;
     this.sampleRate.set(2000);
     this.lowPass = new LowPassFilter(2000);
     this.demo.start();
@@ -210,6 +219,7 @@ export class MeasurementService implements OnDestroy {
     this.archive.set(null);
     this.playbackOffset.set(0);
     this.lastPacketAt.set(null);
+    this.rawSnapshotCount = 0;
     this.demo.stop();
     this.sampleRate.set(6000);
     this.lowPass = new LowPassFilter(6000);
@@ -309,12 +319,46 @@ export class MeasurementService implements OnDestroy {
         sampleOffset: this.playbackOffset(),
         unit: this.unit(),
       });
-      const baseName = archive.fileName.replace(/\.lupinlab$/i, "");
+      const baseName = archive.fileName.replace(/\.(lupinlab|lsnap)$/i, "");
       downloadText(prefix + csv, `${baseName}-window-${this.playbackPosition().toFixed(3)}s.csv`);
       return;
     }
     if (this.recorder.count === 0) return;
     downloadText(prefix + this.recorder.toCsv(this.unit()), `lupin-${fileTimestamp()}.csv`);
+  }
+
+  /** Save the last second of raw samples (6000 samples at 6 kHz) in the lightweight .lsnap format. */
+  saveSnapshot(): boolean {
+    if (this.archive() || this.rawSnapshotCount === 0) return false;
+    const samples = this.rawSnapshotBuffer.slice(this.rawSnapshotBuffer.length - this.rawSnapshotCount);
+    const stats = signalStats(samples);
+    const spectrum = powerSpectrum(samples, this.sampleRate(), this.spectrumMaxFrequency());
+    const dominant = dominantFrequencies(spectrum);
+    const binary = encodeSnapshotFile({
+      header: {
+        format: "lupin-light-lab",
+        kind: "snapshot",
+        version: 1,
+        encoding: "float32-le",
+        capturedAt: new Date().toISOString(),
+        sampleRate: this.sampleRate(),
+        sampleCount: samples.length,
+        measurementType: this.measurementType(),
+        correction: this.correction(),
+        luminanceDivisor: this.luminanceDivisor(),
+        filterEnabled: this.filterEnabled(),
+        comment: this.comment().trim(),
+        source: this.connected() ? "RADEX LUPIN · Web Serial" : "Виртуальный светильник · demo",
+        device: this.connected() ? { name: "RADEX LUPIN" } : { name: "Виртуальный светильник" },
+        summary: {
+          ...stats,
+          dominantFrequencyHz: dominant[0]?.frequency ?? 0,
+        },
+      },
+      samples,
+    });
+    downloadBlob(binary, `lupin-snapshot-${fileTimestamp()}.lsnap`, "application/octet-stream");
+    return true;
   }
 
   exportMeasurement(): boolean {
@@ -333,7 +377,10 @@ export class MeasurementService implements OnDestroy {
   }
 
   async loadFile(file: File): Promise<void> {
-    const data = decodeMeasurementFile(await file.arrayBuffer());
+    const buffer = await file.arrayBuffer();
+    const data = isSnapshotFile(buffer)
+      ? snapshotToMeasurementData(decodeSnapshotFile(buffer))
+      : decodeMeasurementFile(buffer);
     this.stopRecording();
     this.demo.stop();
     if (this.serial.state() !== "disconnected") await this.serial.disconnect();
@@ -356,7 +403,24 @@ export class MeasurementService implements OnDestroy {
   }
 
   async loadOverlay(file: File): Promise<void> {
-    const data = await decodeBpulse(await file.arrayBuffer());
+    const buffer = await file.arrayBuffer();
+    if (isSnapshotFile(buffer)) {
+      const snapshot = decodeSnapshotFile(buffer);
+      const parts = [
+        snapshot.header.device?.name,
+        `Кп ${snapshot.header.summary.flickerPercent.toFixed(1)} %`,
+        snapshot.header.comment,
+      ].filter(Boolean);
+      this.overlay.set({
+        fileName: file.name,
+        samples: snapshot.samples,
+        sampleRate: snapshot.header.sampleRate,
+        label: file.name.replace(/\.lsnap$/i, ""),
+        detail: parts.join(" · "),
+      });
+      return;
+    }
+    const data = await decodeBpulse(buffer);
     const parts = [
       data.device,
       data.firmware && `fw ${data.firmware}`,
@@ -382,6 +446,7 @@ export class MeasurementService implements OnDestroy {
     this.lastPacketAt.set(null);
     this.buffer.fill(0);
     this.sampleCount = 0;
+    this.rawSnapshotCount = 0;
     this.resetSessionSettings();
     if (this.connected()) {
       this.sampleRate.set(6000);
@@ -417,6 +482,20 @@ export class MeasurementService implements OnDestroy {
   private processChunk(chunk: DemoChunk): void {
     if (!this.running() || this.archive()) return;
     this.lastPacketAt.set(Date.now());
+    if (chunk.samples.length > 0) {
+      if (this.rawSnapshotBuffer.length !== chunk.sampleRate) {
+        this.rawSnapshotBuffer = new Float32Array(chunk.sampleRate);
+        this.rawSnapshotCount = 0;
+      }
+      if (chunk.samples.length >= this.rawSnapshotBuffer.length) {
+        this.rawSnapshotBuffer.set(chunk.samples.subarray(-this.rawSnapshotBuffer.length));
+        this.rawSnapshotCount = this.rawSnapshotBuffer.length;
+      } else {
+        this.rawSnapshotBuffer.copyWithin(0, chunk.samples.length);
+        this.rawSnapshotBuffer.set(chunk.samples, this.rawSnapshotBuffer.length - chunk.samples.length);
+        this.rawSnapshotCount = Math.min(this.rawSnapshotBuffer.length, this.rawSnapshotCount + chunk.samples.length);
+      }
+    }
     if (this.recorder.active) {
       if (chunk.sampleRate !== this.recorder.sampleRate) {
         this.stopRecording();

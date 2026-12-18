@@ -132,6 +132,10 @@ export class AppComponent {
     if (this.measurement.exportMeasurement()) this.showToast("Полная запись сохранена");
   }
 
+  saveSnapshot(): void {
+    if (this.measurement.saveSnapshot()) this.showToast("Снимок 1 с сохранён (.lsnap)");
+  }
+
   async openMeasurementFile(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];

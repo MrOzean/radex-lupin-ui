@@ -23,7 +23,7 @@ function header(sampleCount: number): SnapshotFileHeader {
     filterEnabled: true,
     comment: "Быстрый снимок рабочего места",
     source: "RADEX LUPIN · Web Serial",
-    device: { name: "RADEX LUPIN" },
+    device: { name: "RADEX LUPIN", serialNumber: "1592", firmware: "1.3" },
     summary: {
       minimum: 140,
       maximum: 155,

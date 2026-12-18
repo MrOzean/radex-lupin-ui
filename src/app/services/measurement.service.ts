@@ -2,6 +2,9 @@ import { computed, inject, Injectable, OnDestroy, signal } from "@angular/core";
 import { dominantFrequencies, powerSpectrum, signalStats, type SampleArray, type SignalStats, type SpectrumBin } from "../../lib/analysis";
 import { decodeBpulse } from "../../lib/bpulse";
 import type { DemoChunk } from "../../lib/demo";
+import { parseLupinCoeffsJson, type LupinDeviceInfo } from "../../lib/device-info";
+import type { DeviceMetadata } from "../../lib/measurement-file";
+import type { SerialTransportKind } from "../../lib/serial";
 import { LowPassFilter } from "../../lib/filter";
 import {
   assessFlicker,
@@ -64,6 +67,13 @@ export class MeasurementService implements OnDestroy {
   readonly correction = signal(loadNumberSetting("lupin-correction", 1));
   /** Luminance conversion factor recovered from the LUPIN USB serial string (lumDiv). */
   readonly luminanceDivisor = signal(loadNumberSetting("lupin-luminance-divisor", 3.4));
+  readonly factoryInfo = signal<LupinDeviceInfo | null>(null);
+  private factoryCalibration = loadFactoryCalibration();
+  readonly calibrationDiffersFromFactory = computed(() => {
+    const info = this.factoryInfo();
+    return info !== null
+      && (this.correction() !== info.multiplier || this.luminanceDivisor() !== info.lumDiv);
+  });
   /** Combined display scale: correction / (luminance ? luminanceDivisor : 1). */
   readonly displayScale = computed(() =>
     this.correction() / (this.measurementType() === "luminance" ? this.luminanceDivisor() : 1));
@@ -211,8 +221,11 @@ export class MeasurementService implements OnDestroy {
     this.running.set(true);
   }
 
-  async connect(): Promise<void> {
-    await this.serial.connect();
+  async connect(transport?: SerialTransportKind): Promise<void> {
+    await this.serial.connect(921600, transport);
+    const info = this.serial.deviceInfo();
+    this.factoryInfo.set(info);
+    if (info) this.syncFactoryCalibration(info);
     this.connectionIssue.set(null);
     this.stopRecording();
     if (this.archive()) this.resetSessionSettings();
@@ -267,6 +280,43 @@ export class MeasurementService implements OnDestroy {
     }
   }
 
+  applyFactoryCalibration(): void {
+    const info = this.factoryInfo();
+    if (!info) return;
+    this.setCorrection(info.multiplier);
+    this.setLuminanceDivisor(info.lumDiv);
+  }
+
+  importCalibration(text: string): LupinDeviceInfo {
+    const info = parseLupinCoeffsJson(text);
+    this.factoryInfo.set(info);
+    this.factoryCalibration = { lumDiv: info.lumDiv, multiplier: info.multiplier };
+    saveFactoryCalibration(this.factoryCalibration);
+    this.applyFactoryCalibration();
+    return info;
+  }
+
+  private syncFactoryCalibration(info: LupinDeviceInfo): void {
+    const stored = this.factoryCalibration;
+    const hasSavedCorrection = loadNumberSetting("lupin-correction", 1) !== 1;
+    const hasSavedDivisor = loadNumberSetting("lupin-luminance-divisor", 3.4) !== 3.4;
+    const customized = stored
+      ? this.correction() !== stored.multiplier || this.luminanceDivisor() !== stored.lumDiv
+      : hasSavedCorrection || hasSavedDivisor;
+
+    this.factoryCalibration = { lumDiv: info.lumDiv, multiplier: info.multiplier };
+    saveFactoryCalibration(this.factoryCalibration);
+    if (!customized) this.applyFactoryCalibration();
+  }
+
+  private deviceMetadata(): DeviceMetadata {
+    const info = this.serial.deviceInfo();
+    if (!this.connected()) return { name: "Виртуальный светильник" };
+    return info
+      ? { name: "RADEX LUPIN", serialNumber: String(info.serialNumber), firmware: info.firmware }
+      : { name: "RADEX LUPIN" };
+  }
+
   setMeasurementType(type: MeasurementType): void {
     this.measurementType.set(type);
     this.renderPlayback();
@@ -296,8 +346,8 @@ export class MeasurementService implements OnDestroy {
       return;
     }
 
-    const device = this.connected() ? { name: "RADEX LUPIN" } : { name: "Виртуальный светильник" };
-    const source = this.connected() ? "RADEX LUPIN · Web Serial" : "Виртуальный светильник · demo";
+    const device = this.deviceMetadata();
+    const source = this.connected() ? "RADEX LUPIN · USB" : "Виртуальный светильник · demo";
     this.recorder.start(this.sampleRate(), source, device);
     this.lastRecorded = 0;
     this.recordActive.set(true);
@@ -348,8 +398,8 @@ export class MeasurementService implements OnDestroy {
         luminanceDivisor: this.luminanceDivisor(),
         filterEnabled: this.filterEnabled(),
         comment: this.comment().trim(),
-        source: this.connected() ? "RADEX LUPIN · Web Serial" : "Виртуальный светильник · demo",
-        device: this.connected() ? { name: "RADEX LUPIN" } : { name: "Виртуальный светильник" },
+        source: this.connected() ? "RADEX LUPIN · USB" : "Виртуальный светильник · demo",
+        device: this.deviceMetadata(),
         summary: {
           ...stats,
           dominantFrequencyHz: dominant[0]?.frequency ?? 0,
@@ -611,6 +661,29 @@ function saveNumberSetting(key: string, value: number): void {
     localStorage.setItem(key, String(value));
   } catch {
     // Storage can be unavailable in private mode; the in-memory value still works.
+  }
+}
+
+function loadFactoryCalibration(): { lumDiv: number; multiplier: number } | null {
+  try {
+    const raw = localStorage.getItem("lupin-factory-calibration");
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null && "lumDiv" in parsed && "multiplier" in parsed) {
+      const { lumDiv, multiplier } = parsed as { lumDiv: unknown; multiplier: unknown };
+      if (typeof lumDiv === "number" && typeof multiplier === "number") return { lumDiv, multiplier };
+    }
+  } catch {
+    // Ignore malformed or unavailable storage.
+  }
+  return null;
+}
+
+function saveFactoryCalibration(value: { lumDiv: number; multiplier: number }): void {
+  try {
+    localStorage.setItem("lupin-factory-calibration", JSON.stringify(value));
+  } catch {
+    // Storage can be unavailable in private mode.
   }
 }
 

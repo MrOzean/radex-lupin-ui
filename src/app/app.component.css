@@ -90,6 +90,7 @@
 .input-with-action { display: flex; }
 .input-with-action input { border-radius: 7px 0 0 7px; }
 .input-with-action button { width: 42px; border: 1px solid var(--border); border-left: 0; border-radius: 0 7px 7px 0; background: #1a2729; color: var(--lime); font-size: 11px; }
+.calibration-import { display: grid; gap: 6px; margin: 2px 20px 8px; }
 .session-info { margin: 4px 20px; padding: 10px 0; border-top: 1px solid var(--border); display: flex; justify-content: space-between; gap: 10px; font-size: 9px; color: #6f837d; }
 .session-info strong { color: #a7b7b1; font-weight: 500; text-align: right; }
 .session-info strong.warning-text { color: #e0bd7f; }

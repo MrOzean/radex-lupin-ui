@@ -3,7 +3,7 @@ import { FormsModule } from "@angular/forms";
 import { ChartPanelComponent } from "./components/chart-panel.component";
 import { LevelGaugeComponent } from "./components/level-gauge.component";
 import { TerminalDialogComponent } from "./components/terminal-dialog.component";
-import { errorMessage } from "../lib/serial";
+import { errorMessage, type SerialTransportKind } from "../lib/serial";
 import { MeasurementService } from "./services/measurement.service";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -57,17 +57,48 @@ export class AppComponent {
     this.installAvailable.set(false);
   }
 
-  async connect(): Promise<void> {
+  readonly clipboardSupported = typeof navigator !== "undefined" && !!navigator.clipboard?.readText;
+
+  async connect(transport?: SerialTransportKind): Promise<void> {
     try {
       if (this.serial.state() === "connected") {
         await this.measurement.disconnect();
         this.showToast("LUPIN отключён");
       } else {
-        await this.measurement.connect();
-        this.showToast("LUPIN подключён. Идёт приём осциллограммы.");
+        await this.measurement.connect(transport);
+        const info = this.serial.deviceInfo();
+        this.showToast(info
+          ? `LUPIN подключён · серийник №${info.serialNumber}, прошивка ${info.firmware}`
+          : "LUPIN подключён. Идёт приём осциллограммы.");
       }
     } catch (error) {
       if ((error as Error).name !== "NotFoundError") this.showToast(errorMessage(error));
+    }
+  }
+
+  async connectWebUsb(): Promise<void> {
+    await this.connect("webusb");
+  }
+
+  async importCalibrationFile(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    try {
+      const info = this.measurement.importCalibration(await file.text());
+      this.showToast(`Калибровка импортирована: ×${info.multiplier}, ÷${info.lumDiv}`);
+    } catch (error) {
+      this.showToast(errorMessage(error));
+    }
+  }
+
+  async pasteCalibration(): Promise<void> {
+    try {
+      const info = this.measurement.importCalibration(await navigator.clipboard.readText());
+      this.showToast(`Калибровка импортирована: ×${info.multiplier}, ÷${info.lumDiv}`);
+    } catch (error) {
+      this.showToast(errorMessage(error));
     }
   }
 

@@ -1,3 +1,5 @@
+import { parseLupinSerial, type LupinDeviceInfo } from "./device-info.ts";
+
 /**
  * Minimal USB CDC-ACM (Abstract Control Model) serial transport over WebUSB.
  *
@@ -68,6 +70,9 @@ export interface WebUsbInTransferResult {
 export interface WebUsbDevice {
   readonly vendorId: number;
   readonly productId: number;
+  readonly serialNumber?: string;
+  readonly productName?: string;
+  readonly manufacturerName?: string;
   readonly opened: boolean;
   readonly configuration: WebUsbConfiguration | null;
   open(): Promise<void>;
@@ -101,6 +106,7 @@ declare global {
 export interface SerialTransport extends EventTarget {
   readonly readable: ReadableStream<Uint8Array> | null;
   readonly writable: WritableStream<Uint8Array> | null;
+  readonly deviceInfo?: LupinDeviceInfo | null;
   open(options: SerialOptions): Promise<void>;
   setSignals(signals: SerialOutputSignals): Promise<void>;
   close(): Promise<void>;
@@ -174,6 +180,7 @@ function buildLineCoding(options: SerialOptions): Uint8Array<ArrayBuffer> {
 export class WebUsbCdcPort extends EventTarget implements SerialTransport {
   readable: ReadableStream<Uint8Array> | null = null;
   writable: WritableStream<Uint8Array> | null = null;
+  deviceInfo: LupinDeviceInfo | null = null;
 
   private readonly device: WebUsbDevice;
   private readonly usb: WebUsbApi;
@@ -209,6 +216,7 @@ export class WebUsbCdcPort extends EventTarget implements SerialTransport {
     this.closing = false;
     try {
       if (!this.device.opened) await this.device.open();
+      this.deviceInfo = parseLupinSerial(this.device.serialNumber);
       const configuration = this.device.configuration
         ?? (await this.device.selectConfiguration(1), this.device.configuration);
       if (!configuration) throw new Error("USB-устройство не имеет активной конфигурации");

@@ -27,6 +27,11 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-6 6v4M9 21h6"/></svg>
         <span>{{ serial.state() === 'connected' ? 'Отключить' : 'Подключить' }}</span>
       </button>
+      @if (serial.webUsbSupported && serial.preferredTransport !== 'webusb' && serial.state() !== 'connected') {
+        <button type="button" class="button secondary" title="Подключить через WebUSB: читает заводскую калибровку из серийника" [disabled]="serial.state() === 'connecting'" (click)="connectWebUsb()">
+          <span>WebUSB</span>
+        </button>
+      }
     </div>
   </header>
 
@@ -183,8 +188,18 @@
               <option [value]="profile.id">{{ profile.group }} · {{ profile.label }}</option>
             }
           </select><small class="field-help">Освещённость от {{ measurement.lightingProfile().minimumLux }} лк · Кп до {{ measurement.lightingProfile().flickerLimitPercent }}%</small></label>
-          <label class="field"><span>Корректирующий множитель</span><div class="input-with-action"><input type="number" min="0.001" max="100" step="0.001" [ngModel]="measurement.correction()" (ngModelChange)="measurement.setCorrection($event)"/><button type="button" title="Сбросить" (click)="measurement.setCorrection(1)">1×</button></div><small class="field-help">Ручная калибровка · в оригинале прибор не передаёт калибровку</small></label>
+          <label class="field"><span>Корректирующий множитель</span><div class="input-with-action"><input type="number" min="0.001" max="100" step="0.001" [ngModel]="measurement.correction()" (ngModelChange)="measurement.setCorrection($event)"/><button type="button" title="Сбросить" (click)="measurement.setCorrection(1)">1×</button></div><small class="field-help">{{ measurement.factoryInfo() ? 'Заводской серийник №' + measurement.factoryInfo()!.serialNumber + ' · прошивка ' + measurement.factoryInfo()!.firmware : 'Ручная калибровка · через WebUSB заводские значения считываются автоматически' }}</small></label>
           <label class="field"><span>Пересчёт яркости · кд/м² = лк /</span><div class="input-with-action"><input type="number" min="0.001" max="100" step="0.01" [ngModel]="measurement.luminanceDivisor()" (ngModelChange)="measurement.setLuminanceDivisor($event)"/><button type="button" title="Сбросить" (click)="measurement.setLuminanceDivisor(3.4)">÷3.4</button></div><small class="field-help">Делитель lumDiv из заводского серийника прибора</small></label>
+          @if (measurement.calibrationDiffersFromFactory()) {
+            <div class="calibration-import"><button type="button" class="button secondary full" (click)="measurement.applyFactoryCalibration()">Применить заводскую калибровку: ×{{ measurement.factoryInfo()!.multiplier }}, ÷{{ measurement.factoryInfo()!.lumDiv }}</button></div>
+          }
+          <div class="calibration-import">
+            <input #calibrationFile type="file" accept=".json,application/json" hidden (change)="importCalibrationFile($event)" />
+            <button type="button" class="button secondary full" title="JSON из вывода lupin-coeffs" (click)="calibrationFile.click()">Импорт калибровки (.json)</button>
+            @if (clipboardSupported) {
+              <button type="button" class="button secondary full" title="lupin-coeffs | clip (Windows) или pbcopy (macOS)" (click)="pasteCalibration()">Вставить JSON из буфера</button>
+            }
+          </div>
           <label class="checkbox-field"><input type="checkbox" [ngModel]="measurement.filterEnabled()" (ngModelChange)="measurement.setFilterEnabled($event)"/><span>Цифровой НЧ-фильтр · 500 Гц</span></label>
           <label class="field"><span>Диапазон спектра</span><select [ngModel]="measurement.spectrumMaxFrequency()" (ngModelChange)="measurement.setSpectrumMaxFrequency($event)">
             <option [value]="500">До 500 Гц</option><option [value]="1000">До 1000 Гц</option><option [value]="2000">До 2000 Гц</option><option [value]="3000">Весь доступный диапазон</option>

@@ -1,3 +1,4 @@
+import type { LupinDeviceInfo } from "./device-info.ts";
 import { WebUsbCdcPort, type SerialTransport } from "./webusb-cdc.ts";
 
 export const LUPIN_USB = { usbVendorId: 0xabba, usbProductId: 0xe011 } as const;
@@ -39,6 +40,14 @@ export class SerialConnection extends EventTarget {
     return SerialConnection.preferredTransport() !== null;
   }
 
+  static webUsbSupported(): boolean {
+    return typeof navigator !== "undefined" && "usb" in navigator;
+  }
+
+  get deviceInfo(): LupinDeviceInfo | null {
+    return this.port?.deviceInfo ?? null;
+  }
+
   private async selectPort(kind: SerialTransportKind): Promise<SerialTransport> {
     if (kind === "webusb") {
       return WebUsbCdcPort.request(LUPIN_USB);
@@ -54,9 +63,9 @@ export class SerialConnection extends EventTarget {
     }
   }
 
-  async connect(baudRate = 921600): Promise<void> {
+  async connect(baudRate = 921600, transport?: SerialTransportKind): Promise<void> {
     if (this.port) return;
-    const kind = SerialConnection.preferredTransport();
+    const kind = transport ?? SerialConnection.preferredTransport();
     if (!kind) {
       throw new Error("Web Serial / WebUSB API не поддерживается этим браузером");
     }

@@ -7,6 +7,7 @@ import {
   encodeEkosferaRequest,
   type EkosferaFrame,
 } from "../../lib/ekosfera";
+import type { LupinDeviceInfo } from "../../lib/device-info";
 import { LupinStreamParser, type LupinStreamDiagnostics } from "../../lib/lupin";
 import {
   errorMessage,
@@ -14,6 +15,7 @@ import {
   SerialConnection,
   type SerialLogEntry,
   type SerialState,
+  type SerialTransportKind,
 } from "../../lib/serial";
 
 @Injectable({ providedIn: "root" })
@@ -38,12 +40,16 @@ export class SerialService {
   readonly rpcResponses = new Subject<EkosferaFrame>();
   readonly connectionLoss = new Subject<string>();
   readonly supported = SerialConnection.supported();
+  readonly preferredTransport = SerialConnection.preferredTransport();
+  readonly webUsbSupported = SerialConnection.webUsbSupported();
+  readonly deviceInfo = signal<LupinDeviceInfo | null>(null);
 
   constructor() {
     this.connection.addEventListener("state", (event) => {
       this.state.set((event as CustomEvent<SerialState>).detail);
     });
     this.connection.addEventListener("connectionloss", (event) => {
+      this.deviceInfo.set(null);
       this.connectionLoss.next((event as CustomEvent<string>).detail);
     });
     this.connection.addEventListener("data", (event) => {
@@ -68,16 +74,18 @@ export class SerialService {
     });
   }
 
-  async connect(baudRate = 921600): Promise<void> {
+  async connect(baudRate = 921600, transport?: SerialTransportKind): Promise<void> {
     this.parser.reset(true);
     this.rpcParser.reset();
     this.rpcSequence = 0;
     this.diagnostics.set(this.parser.diagnostics);
-    await this.connection.connect(baudRate);
+    await this.connection.connect(baudRate, transport);
+    this.deviceInfo.set(this.connection.deviceInfo);
   }
 
   async disconnect(): Promise<void> {
     await this.connection.disconnect();
+    this.deviceInfo.set(null);
     this.parser.reset();
     this.rpcParser.reset();
   }

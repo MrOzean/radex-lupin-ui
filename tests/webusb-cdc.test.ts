@@ -16,6 +16,7 @@ interface ControlCall {
 class FakeUsbDevice extends EventTarget implements WebUsbDevice {
   readonly vendorId = 0xabba;
   readonly productId = 0xe011;
+  readonly serialNumber = "38060000E107050F00008302000000009A9959400000803F0D00";
   opened = false;
   configuration = null as WebUsbDevice["configuration"];
   readonly claimedInterfaces: number[] = [];
@@ -165,6 +166,11 @@ test("Android automatically selects WebUSB CDC-ACM and configures 921600 8N1 and
     .map((call) => call.setup.value);
   assert.deepEqual(lineStates, [0, 0, 1]);
 
+  assert.equal(connection.deviceInfo?.serialNumber, 1592);
+  assert.equal(connection.deviceInfo?.lumDiv, 3.4);
+  assert.equal(connection.deviceInfo?.multiplier, 1);
+  assert.equal(connection.deviceInfo?.firmware, "1.3");
+
   await connection.disconnect();
   assert.equal(connection.state, "disconnected");
   assert.equal(device.opened, false);
@@ -265,6 +271,25 @@ test("desktop prefers WebSerial and does not open WebUSB when the picker is canc
   await assert.rejects(connection.connect(), { name: "NotFoundError" });
   assert.equal(usb.deviceRequests, 0);
   assert.equal(connection.state, "disconnected");
+});
+
+test("explicit WebUSB transport override works on desktop", async (t) => {
+  const device = new FakeUsbDevice();
+  const usb = new FakeUsbApi(device);
+  let serialRequests = 0;
+  installNavigator({
+    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
+    usb,
+    serial: { requestPort: async () => { serialRequests++; return new EventTarget(); } },
+  }, t);
+
+  const connection = new SerialConnection();
+  await connection.connect(921600, "webusb");
+  assert.equal(connection.state, "connected");
+  assert.equal(serialRequests, 0);
+  assert.equal(usb.deviceRequests, 1);
+  assert.equal(connection.deviceInfo?.serialNumber, 1592);
+  await connection.disconnect();
 });
 
 test("browser without WebSerial falls back to WebUSB automatically", async (t) => {
